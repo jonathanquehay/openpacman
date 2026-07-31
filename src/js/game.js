@@ -18,6 +18,8 @@ const PINKY_LOOKAHEAD = 4;                    // celdas por delante de pacman
 const INKY_LOOKAHEAD = 2;                     // celda 2 por delante (fórmula de inky)
 const CLYDE_SCATTER_DIST = 8;                 // umbral Manhattan de clyde
 const CLYDE_SCATTER_TARGET = { x: 1, y: 29 }; // esquina inferior-izquierda
+const PEN_EXIT_ROW = 11;               // fila encima de la puerta: al alcanzarla, el fantasma está fuera
+const EXIT_TARGET = { x: 13, y: 11 };  // celda objetivo de salida, centrada sobre la puerta
 
 // Crea una partida nueva. Copia MAZE (pristino) a game.grid para poder comer
 // dots sin destruir el original, y reiniciar.
@@ -48,6 +50,7 @@ function createGame() {
       dir: 'up',
       speed: GHOST_SPEED,
       kind: g.kind,
+      out: false,
     } ) ),
   };
 }
@@ -119,6 +122,12 @@ function movePacman( game ) {
 // Celda objetivo de un fantasma según su personalidad.
 function ghostTarget( game, g ) {
   const p = game.pacman;
+
+  // Mientras el fantasma no ha salido de la pen, su objetivo es la salida.
+  if ( !g.out ) {
+    return { x: EXIT_TARGET.x, y: EXIT_TARGET.y };
+  }
+
   const px = Math.round( p.x );
   const py = Math.round( p.y );
   const clamp = ( v, lo, hi ) => Math.max( lo, Math.min( hi, v ) );
@@ -164,9 +173,15 @@ function decideGhost( game, g ) {
   const grid = game.grid;
   const target = ghostTarget( game, g );
 
-  const options = Object.keys( DIRS ).filter(
-    ( dir ) => dir !== OPPOSITE[ g.dir ] && canMove( grid, g.x, g.y, dir, 'ghost' )
-  );
+  const options = Object.keys( DIRS ).filter( ( dir ) => {
+    if ( dir === OPPOSITE[ g.dir ] ) return false;
+    const d = DIRS[ dir ];
+    const nx = g.x + d.x;
+    const ny = g.y + d.y;
+    // Un fantasma que ya salió no puede volver a entrar por la puerta.
+    if ( g.out && grid[ ny ] && grid[ ny ][ nx ] === 3 ) return false;
+    return canMove( grid, g.x, g.y, dir, 'ghost' );
+  } );
   // Sin salida (callejon): permitir el giro de 180.
   const choices = options.length ? options : [ '' + OPPOSITE[ g.dir ] ];
 
@@ -192,6 +207,7 @@ function moveGhost( game, g ) {
   if ( aligned( g.x ) && aligned( g.y ) ) {
     g.x = Math.round( g.x );
     g.y = Math.round( g.y );
+    if ( g.y <= PEN_EXIT_ROW ) g.out = true;
     decideGhost( game, g );
     if ( !canMove( grid, g.x, g.y, g.dir, 'ghost' ) ) return;
   }
@@ -212,6 +228,7 @@ function resetPositions( game ) {
     g.x = GHOST_STARTS[ i ].x;
     g.y = GHOST_STARTS[ i ].y;
     g.dir = 'up';
+    g.out = false;
   } );
 }
 
