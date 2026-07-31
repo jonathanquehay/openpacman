@@ -1,6 +1,6 @@
 # SPEC 02 — Salida de los fantasmas de la pen
 
-> **Estado:** Borrador
+> **Estado:** Implementado
 > **Depende de:** SPEC 01
 > **Fecha:** 2026-07-31
 > **Objetivo:** Hacer que los 4 fantasmas salgan de la pen al empezar la partida sin quedarse atrapados en su interior.
