@@ -13,6 +13,12 @@ const OPPOSITE = { left: 'right', right: 'left', up: 'down', down: 'up' };
 const PACMAN_SPEED = 0.125; // 1/8 celda/frame -> alinea cada 8 frames
 const GHOST_SPEED = 0.1;    // 1/10 celda/frame
 
+// Constantes de comportamiento de los fantasmas.
+const PINKY_LOOKAHEAD = 4;                    // celdas por delante de pacman
+const INKY_LOOKAHEAD = 2;                     // celda 2 por delante (fórmula de inky)
+const CLYDE_SCATTER_DIST = 8;                 // umbral Manhattan de clyde
+const CLYDE_SCATTER_TARGET = { x: 1, y: 29 }; // esquina inferior-izquierda
+
 // Crea una partida nueva. Copia MAZE (pristino) a game.grid para poder comer
 // dots sin destruir el original, y reiniciar.
 function createGame() {
@@ -110,9 +116,53 @@ function movePacman( game ) {
   wrapTunnel( p, width );
 }
 
+// Celda objetivo de un fantasma según su personalidad.
+function ghostTarget( game, g ) {
+  const p = game.pacman;
+  const px = Math.round( p.x );
+  const py = Math.round( p.y );
+  const clamp = ( v, lo, hi ) => Math.max( lo, Math.min( hi, v ) );
+
+  if ( g.kind === 'blinky' ) {
+    // Caza directa: la celda de pacman.
+    return { x: px, y: py };
+  }
+
+  if ( g.kind === 'pinky' ) {
+    // Emboscada: 4 celdas por delante según la dirección de pacman.
+    const d = DIRS[ p.dir ];
+    return {
+      x: clamp( px + d.x * PINKY_LOOKAHEAD, 0, 27 ),
+      y: clamp( py + d.y * PINKY_LOOKAHEAD, 0, 30 ),
+    };
+  }
+
+  if ( g.kind === 'inky' ) {
+    // Impredecible: A + (A - B) con A = 2 celdas por delante de pacman
+    // y B = celda de blinky.
+    const d = DIRS[ p.dir ];
+    const ax = px + d.x * INKY_LOOKAHEAD;
+    const ay = py + d.y * INKY_LOOKAHEAD;
+    const blinky = game.ghosts.find( ( gh ) => gh.kind === 'blinky' );
+    const bx = blinky ? Math.round( blinky.x ) : px;
+    const by = blinky ? Math.round( blinky.y ) : py;
+    return {
+      x: clamp( ax + ( ax - bx ), 0, 27 ),
+      y: clamp( ay + ( ay - by ), 0, 30 ),
+    };
+  }
+
+  // Clyde: tímido — persigue si está lejos, si no huye a la esquina.
+  const dist = Math.abs( g.x - px ) + Math.abs( g.y - py );
+  if ( dist > CLYDE_SCATTER_DIST ) {
+    return { x: px, y: py };
+  }
+  return { x: CLYDE_SCATTER_TARGET.x, y: CLYDE_SCATTER_TARGET.y };
+}
+
 function decideGhost( game, g ) {
   const grid = game.grid;
-  const p = game.pacman;
+  const target = ghostTarget( game, g );
 
   const options = Object.keys( DIRS ).filter(
     ( dir ) => dir !== OPPOSITE[ g.dir ] && canMove( grid, g.x, g.y, dir, 'ghost' )
@@ -120,25 +170,19 @@ function decideGhost( game, g ) {
   // Sin salida (callejon): permitir el giro de 180.
   const choices = options.length ? options : [ '' + OPPOSITE[ g.dir ] ];
 
-  if ( g.kind === 'hunter' ) {
-    const px = Math.round( p.x );
-    const py = Math.round( p.y );
-    let best = choices[ 0 ];
-    let bestDist = Infinity;
-    for ( const dir of choices ) {
-      const d = DIRS[ dir ];
-      const nx = g.x + d.x;
-      const ny = g.y + d.y;
-      const dist = Math.abs( nx - px ) + Math.abs( ny - py );
-      if ( dist < bestDist ) {
-        bestDist = dist;
-        best = dir;
-      }
+  let best = choices[ 0 ];
+  let bestDist = Infinity;
+  for ( const dir of choices ) {
+    const d = DIRS[ dir ];
+    const nx = g.x + d.x;
+    const ny = g.y + d.y;
+    const dist = Math.abs( nx - target.x ) + Math.abs( ny - target.y );
+    if ( dist < bestDist ) {
+      bestDist = dist;
+      best = dir;
     }
-    g.dir = best;
-  } else {
-    g.dir = choices[ Math.floor( Math.random() * choices.length ) ];
   }
+  g.dir = best;
 }
 
 function moveGhost( game, g ) {
